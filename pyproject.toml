@@ -1,0 +1,19 @@
+[project]
+name = "maa-mys"
+version = "0.1.0"
+description = "Add your description here"
+requires-python = ">=3.13"
+dependencies = [
+    "apscheduler>=3.11.3",
+    "av>=19.0.2",
+    "fastapi>=0.165.0",
+    "maafw>=5.16.1",
+    "pillow>=13.0.0",
+    "pyyaml>=6.0.4",
+    "uvicorn>=0.55.0",
+]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.29.0",
+]

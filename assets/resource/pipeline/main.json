@@ -1,0 +1,6 @@
+{
+  "OCR_Any": {
+    "recognition": "OCR",
+    "roi": [0, 0, 720, 1280]
+  }
+}
