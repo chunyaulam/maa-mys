@@ -2,6 +2,7 @@ from datetime import datetime
 from typing import Any, Callable
 
 from src.config import load_config
+from src.notify import format_run_message, send_notifications
 from src.runner.checkin import (
     CaptchaRequiredError,
     CheckinResult,
@@ -13,12 +14,33 @@ from src.runner.state import LAST_RUN_PATH, RunState, save_json_dict
 from src.runner.stats import load_stats, record_game_result
 
 
+def _notify_if_requested(
+    cfg: dict[str, Any],
+    results: list[CheckinResult],
+    error: str | None,
+    captcha_required: bool,
+    log: Callable[[str], None],
+) -> None:
+    statuses = {r.game: r.status for r in results}
+    details = {r.game: r.detail for r in results}
+    lang = str(cfg.get("web", {}).get("language", "zh-TW"))
+    title, body = format_run_message(
+        statuses=statuses,
+        details=details,
+        error=error,
+        captcha_required=captcha_required,
+        lang=lang,
+    )
+    send_notifications(cfg, title, body, on_log=log)
+
+
 def run_checkin(
     cfg: dict[str, Any] | None = None,
     state: RunState | None = None,
     device: DeviceSession | None = None,
     log_fn: Callable[[str], None] | None = None,
     stop_check: Callable[[], bool] | None = None,
+    send_notify: bool = False,
 ) -> list[CheckinResult]:
     """Run daily check-in for all enabled games and safely stop the app."""
     cfg = cfg or load_config()
@@ -61,6 +83,8 @@ def run_checkin(
                 record_game_result(state.stats, game_name, "captcha", str(exc))
                 results.append(CheckinResult(game_name, "captcha", str(exc)))
                 # Leave app on captcha screen so user can handle it via Live Screen if enabled
+                if send_notify:
+                    _notify_if_requested(cfg, results, str(exc), True, log)
                 return results
             except Exception as exc:
                 res = CheckinResult(game_name, "failed", str(exc))
@@ -85,10 +109,14 @@ def run_checkin(
                 ],
             },
         )
+        if send_notify:
+            _notify_if_requested(cfg, results, None, False, log)
         return results
     except Exception as exc:
         state.last_error = str(exc)
         log(f"執行失敗: {exc}")
+        if send_notify:
+            _notify_if_requested(cfg, results, str(exc), state.captcha_required, log)
         raise
     finally:
         state.current_game = None

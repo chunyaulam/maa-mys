@@ -1,0 +1,13 @@
+services:
+  maa-mys:
+    build: .
+    container_name: maa-mys
+    restart: unless-stopped
+    ports:
+      - "18331:18331"
+    volumes:
+      - ./config.yaml:/app/config.yaml
+      - ./data:/app/data
+    environment:
+      - TZ=Asia/Hong_Kong
+      - MAA_MYS_DATA_DIR=/app/data

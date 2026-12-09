@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="zh-Hant" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>maa-mys Dashboard</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%234f8cff'/%3E%3Cpath d='M9 16.5l4.5 4.5L23 11.5' fill='none' stroke='%23fff' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/static/vendor/pico.min.css" />
+  <link rel="stylesheet" href="/static/css/app.css" />
+  <script type="module" src="/static/js/app.js"></script>
+  <script defer src="/static/vendor/alpine.min.js"></script>
+</head>
+<body x-data="dashboardApp()" x-cloak>
+  <header class="topbar">
+    <div class="brand">
+      <svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true" style="flex-shrink:0;">
+        <rect width="32" height="32" rx="8" fill="#4f8cff" />
+        <path d="M9 16.5l4.5 4.5L23 11.5" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
+      </svg>
+      <span x-text="tr.title">maa-mys Dashboard</span>
+      <span class="pill"
+            :class="{ running: running, captcha: captchaRequired, error: !running && !captchaRequired && lastError }"
+            x-text="captchaRequired ? tr.captcha : (running ? (tr.running + (currentGame || '...')) : (lastError ? tr.error : tr.idle))"></span>
+    </div>
+    <div class="actions">
+      <select class="lang-select" aria-label="Language" :value="currentLang" @change="changeLanguage($event.target.value)">
+        <option value="en">English</option>
+        <option value="zh-TW">繁體中文</option>
+        <option value="zh-CN">简体中文</option>
+      </select>
+      <a href="https://github.com/chunyaulam/maa-mys" target="_blank" rel="noopener noreferrer" role="button" class="secondary outline" title="GitHub: chunyaulam/maa-mys">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.69-3.88-1.54-3.88-1.54-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.71 1.26 3.37.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.1 11.1 0 0 1 5.78 0c2.21-1.49 3.18-1.18 3.18-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.42-2.69 5.39-5.25 5.68.41.36.78 1.06.78 2.14 0 1.55-.01 2.8-.01 3.18 0 .31.21.68.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg>
+        <span>GitHub</span>
+      </a>
+      <button class="secondary outline" @click="openSettings()" :title="tr.settingsBtn">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        <span x-text="tr.settingsBtn"></span>
+      </button>
+    </div>
+  </header>
+
+  <main class="dashboard">
+    <!-- 1. Overview -->
+    <article class="panel">
+      <header>
+        <span x-text="tr.hdrOverview"></span>
+      </header>
+      <div class="stats-grid">
+        <div class="stat-currencies">
+          <div class="stat-tile">
+            <div class="stat-tile-head">
+              <span class="stat-tile-label" style="color:#4ade80;" x-text="'✓ ' + tr.tileOk"></span>
+            </div>
+            <div class="stat-tile-val" x-text="`${okCount} / ${gameList.length}`"></div>
+          </div>
+          <div class="stat-tile">
+            <div class="stat-tile-head">
+              <span class="stat-tile-label" style="color:#fbbf24;" x-text="'! ' + tr.tileWarn"></span>
+            </div>
+            <div class="stat-tile-val" x-text="warnCount"></div>
+          </div>
+        </div>
+
+        <div class="stat-bar-card">
+          <div class="stat-bar-top">
+            <span class="stat-bar-title" x-text="tr.lblNextRun"></span>
+            <span class="stat-ago" x-text="appConfig?.schedule?.cron || ''"></span>
+          </div>
+          <div class="stat-bar-num" x-text="nextRunText"></div>
+        </div>
+
+        <div class="stat-bar-card">
+          <div class="stat-bar-top">
+            <span class="stat-bar-title" x-text="tr.lblLastUpdate"></span>
+            <span class="stat-ago" x-text="lastUpdatedAgo"></span>
+          </div>
+          <div class="stat-sub" x-text="gameStats?.last_updated || tr.statEmpty"></div>
+        </div>
+
+        <div class="stat-bar-card">
+          <div class="stat-bar-top">
+            <span class="stat-bar-title" x-text="tr.lblDevice"></span>
+          </div>
+          <div class="stat-bar-num" x-text="appConfig?.device?.address || '--'"></div>
+          <div class="stat-sub" x-text="appConfig?.device?.package || ''"></div>
+        </div>
+      </div>
+    </article>
+
+    <!-- 2. Game Partitions -->
+    <article class="panel">
+      <header>
+        <span x-text="tr.hdrGames"></span>
+      </header>
+      <div class="task-list">
+        <template x-for="g in gameList" :key="g.name">
+          <div class="task-item" :title="g.detail">
+            <label>
+              <input type="checkbox" x-model="selectedGames[g.name]" :disabled="running" />
+              <span class="task-name" x-text="g.name"></span>
+            </label>
+            <span class="task-meta">
+              <template x-if="g.tsAgo">
+                <span class="last-time" :title="g.tsRaw" x-text="g.tsAgo"></span>
+              </template>
+              <span class="badge" :class="g.status" x-text="g.statusLabel"></span>
+              <button class="secondary outline run-one-btn"
+                      :disabled="running"
+                      :title="tr.runOneTitle"
+                      @click="startRun([g.name])">▶</button>
+            </span>
+          </div>
+        </template>
+      </div>
+      <div class="module-actions">
+        <button :disabled="running" @click="startRun()" x-text="tr.start"></button>
+        <button class="contrast" :disabled="!running" @click="stopRun()" x-text="tr.stop"></button>
+      </div>
+    </article>
+
+    <!-- 3. Latest Screenshot -->
+    <article class="panel">
+      <header>
+        <span x-text="tr.hdrScreen"></span>
+        <button class="secondary outline header-btn" @click="refreshScreen()" x-text="tr.refresh"></button>
+      </header>
+      <div class="video-wrap">
+        <img x-show="!screenMissing && screenUrl" :src="screenUrl" @error="screenMissing = true" alt="Latest screenshot" draggable="false" />
+        <div class="paused-overlay" x-show="screenMissing || !screenUrl" x-text="tr.noScreen"></div>
+      </div>
+      <p class="hint" :class="{ warn: captchaRequired }" x-text="captchaRequired ? tr.captchaHint : tr.screenHint"></p>
+    </article>
+
+    <!-- 4. Logs -->
+    <article class="panel card-logs">
+      <header>
+        <span x-text="tr.hdrLogs"></span>
+        <button class="secondary outline header-btn" @click="clearLogs()" x-text="tr.clear"></button>
+      </header>
+      <div class="log-box" x-ref="logBox" x-text="logs.join('\n')"></div>
+    </article>
+  </main>
+
+  <!-- Settings Dialog -->
+  <dialog id="settingsModal" x-ref="settingsModal" @click="if ($event.target === $el) closeSettings()">
+    <article>
+      <header>
+        <h3 x-text="tr.hdrConfig"></h3>
+        <button aria-label="Close" rel="prev" @click="closeSettings()"></button>
+      </header>
+      <div class="grid">
+        <div class="settings-card">
+          <h4 x-text="tr.secGeneral"></h4>
+          <label for="cfgAddress" x-text="tr.lblAddress"></label>
+          <input id="cfgAddress" type="text" x-model="form.address" placeholder="192.168.5.20:5550" />
+          <label for="cfgPackage" x-text="tr.lblPackage"></label>
+          <input id="cfgPackage" type="text" x-model="form.packageName" placeholder="com.mihoyo.hyperion" />
+          <div class="sub-group">
+            <div class="toggle-row">
+              <span x-text="tr.lblSchedEnabled"></span>
+              <input type="checkbox" role="switch" x-model="form.schedEnabled" />
+            </div>
+            <div class="grid">
+              <div>
+                <label for="cfgSchedTime" x-text="tr.lblCron"></label>
+                <input id="cfgSchedTime" type="time" x-model="form.schedTime" style="margin-bottom: 0;" />
+              </div>
+              <div>
+                <label for="cfgTimezone" x-text="tr.lblTimezone"></label>
+                <input id="cfgTimezone" type="text" x-model="form.timezone" placeholder="Asia/Hong_Kong" style="margin-bottom: 0;" />
+              </div>
+            </div>
+          </div>
+          <div class="sub-group">
+            <label for="cfgAuthToken" x-text="tr.lblAuthToken"></label>
+            <input id="cfgAuthToken" type="password" autocomplete="off" x-model="form.authToken" style="margin-bottom: 0;" />
+          </div>
+        </div>
+
+        <div class="settings-card">
+          <h4 x-text="tr.secNotify"></h4>
+          <div class="toggle-row">
+            <span x-text="tr.lblTgEnabled"></span>
+            <input type="checkbox" role="switch" x-model="form.tgEnabled" />
+          </div>
+          <div x-show="form.tgEnabled">
+            <label for="cfgTgToken" x-text="tr.lblTgToken"></label>
+            <input id="cfgTgToken" type="password" autocomplete="off" x-model="form.tgToken" placeholder="123456:ABC-DEF..." />
+            <label for="cfgTgChatId" x-text="tr.lblTgChatId"></label>
+            <input id="cfgTgChatId" type="text" autocomplete="off" x-model="form.tgChatId" placeholder="123456789" />
+          </div>
+
+          <div class="sub-group">
+            <div class="toggle-row">
+              <span x-text="tr.lblBarkEnabled"></span>
+              <input type="checkbox" role="switch" x-model="form.barkEnabled" />
+            </div>
+            <div x-show="form.barkEnabled">
+              <label for="cfgBarkUrl" x-text="tr.lblBarkUrl"></label>
+              <input id="cfgBarkUrl" type="text" x-model="form.barkUrl" placeholder="https://api.day.app" />
+              <label for="cfgBarkKey" x-text="tr.lblBarkKey"></label>
+              <input id="cfgBarkKey" type="password" autocomplete="off" x-model="form.barkKey" placeholder="your-device-key" style="margin-bottom: 0;" />
+            </div>
+          </div>
+
+          <div class="notify-test-row">
+            <button type="button" class="secondary outline" @click="testNotify()" x-text="tr.testNotify"></button>
+            <span class="notify-test-status" x-text="notifyTestStatus"></span>
+          </div>
+        </div>
+      </div>
+      <footer>
+        <button class="secondary" @click="closeSettings()" x-text="tr.cancelCfg"></button>
+        <button @click="saveConfig()" x-text="tr.saveCfg"></button>
+      </footer>
+    </article>
+  </dialog>
+</body>
+</html>

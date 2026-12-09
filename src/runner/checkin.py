@@ -38,7 +38,15 @@ POPUP_CLOSE_KEYWORDS = (
     "我知道了",
     "暂不更新",
     "以后再说",
+    "不再提示",
     "取消",
+    "关闭",
+)
+
+WEBVIEW_POPUP_KEYWORDS = (
+    "跳过",
+    "我知道了",
+    "不再提示",
     "关闭",
 )
 
@@ -129,6 +137,7 @@ def ensure_home_screen(
         log_fn("啟動米遊社失敗")
         return False
 
+    w, h = dev.get_resolution()
     deadline = time.monotonic() + max_wait
     while time.monotonic() < deadline:
         time.sleep(2.5)
@@ -137,8 +146,10 @@ def ensure_home_screen(
             continue
         items = dev.ocr(img)
         if _is_home_screen(items):
-            # Dismiss any overlay popup if close/skip keywords are present
-            popup_btn = _find_text_item(items, POPUP_CLOSE_KEYWORDS)
+            # Dismiss any overlay popup if close/skip keywords or X icon are present
+            popup_btn = _find_text_item(items, POPUP_CLOSE_KEYWORDS) or _find_close_icon(
+                items, w, h
+            )
             if popup_btn:
                 cx, cy = _box_center(popup_btn["box"])
                 log_fn(f"關閉彈窗按鈕: {popup_btn.get('text')}")
@@ -146,7 +157,16 @@ def ensure_home_screen(
                 time.sleep(1.0)
             return True
 
-        skip_btn = _find_text_item(items, POPUP_CLOSE_KEYWORDS)
+        joined = _ocr_text_joined(items)
+        if "首页频道设置" in joined:
+            log_fn("誤入「首页频道设置」，按返回鍵回到首頁")
+            dev.press_back()
+            time.sleep(1.0)
+            continue
+
+        skip_btn = _find_text_item(items, POPUP_CLOSE_KEYWORDS) or _find_close_icon(
+            items, w, h
+        )
         if skip_btn:
             cx, cy = _box_center(skip_btn["box"])
             log_fn(f"跳過啟動頁/彈窗: {skip_btn.get('text')}")
@@ -188,6 +208,9 @@ def select_game_tab(
 
     tab = _find_tab()
     if tab is None:
+        _dismiss_popup_if_any(dev, log_fn)
+        tab = _find_tab()
+    if tab is None:
         # Reset top bar to left-most position, then swipe left in small steps
         for _ in range(2):
             dev.swipe(int(0.20 * w), bar_y, int(0.80 * w), bar_y, 350)
@@ -211,18 +234,58 @@ def select_game_tab(
     return True
 
 
+def _find_close_icon(
+    items: list[dict[str, Any]], w: int, h: int
+) -> dict[str, Any] | None:
+    """Find a standalone 'X' / '×' close icon inside a centered modal overlay."""
+    for it in items:
+        txt = str(it.get("text", "")).strip()
+        box = it.get("box") or [0, 0, 0, 0]
+        if len(box) < 4 or txt not in ("×", "✕", "✖", "╳", "X", "x"):
+            continue
+        x, y, bw, bh = box
+        cx = x + bw // 2
+        cy = y + bh // 2
+        if int(0.15 * w) <= cx <= int(0.88 * w) and int(0.15 * h) <= cy <= int(0.90 * h):
+            return it
+    return None
+
+
+def _dismiss_popup_if_any(dev: DeviceSession, log_fn: Callable[[str], None]) -> bool:
+    """Check full screen for known popup/announcement close buttons or X icons and dismiss them."""
+    img = dev.capture_screen()
+    if img is None:
+        return False
+    w, h = dev.get_resolution()
+    items = dev.ocr(img)
+    btn = _find_text_item(items, POPUP_CLOSE_KEYWORDS) or _find_close_icon(items, w, h)
+    if btn:
+        cx, cy = _box_center(btn["box"])
+        log_fn(f"關閉公告/彈窗按鈕: {btn.get('text')} ({cx}, {cy})")
+        dev.tap(cx, cy)
+        time.sleep(1.2)
+        return True
+    return False
+
+
 def open_checkin_page(dev: DeviceSession, log_fn: Callable[[str], None]) -> bool:
-    """Locate and tap '签到福利' on the current game tab, then wait for the WebView to load."""
+    """Locate and tap '签到福利' on the current game tab, then wait up to 30s (3 retries)."""
     w, h = dev.get_resolution()
     tools_roi = _scale_roi(dev, 0.0, 0.10, 1.0, 0.14)
     entry = None
-    for _ in range(5):
+    for poll_idx in range(5):
         img = dev.capture_screen()
         if img is not None:
             items = dev.ocr(img, roi=tools_roi)
             entry = _find_text_item(items, ("签到福利", "签到"))
             if entry is not None:
                 break
+            # If an announcement/banner modal is covering the tab, try closing it
+            if poll_idx >= 1:
+                if not _dismiss_popup_if_any(dev, log_fn) and poll_idx == 2:
+                    log_fn("「签到福利」被遮擋，嘗試按返回鍵關閉公告彈窗")
+                    dev.press_back()
+                    time.sleep(1.2)
         time.sleep(2.0)
 
     if entry is None:
@@ -240,8 +303,9 @@ def open_checkin_page(dev: DeviceSession, log_fn: Callable[[str], None]) -> bool
         )
         dev.tap(icon_x, icon_y)
 
-        # Poll up to 30 seconds (12 * 2.5s) until WebView finishes rendering
-        for _ in range(12):
+        # Poll up to 30 seconds wall-clock until WebView finishes rendering
+        deadline = time.monotonic() + 30.0
+        while time.monotonic() < deadline:
             time.sleep(2.5)
             web_img = dev.capture_screen()
             if web_img is None:
@@ -249,6 +313,16 @@ def open_checkin_page(dev: DeviceSession, log_fn: Callable[[str], None]) -> bool
             web_items = dev.ocr(web_img)
             if contains_captcha(web_items):
                 return True
+            # Dismiss any in-page announcement popup inside the check-in WebView
+            popup_btn = _find_text_item(web_items, WEBVIEW_POPUP_KEYWORDS) or _find_close_icon(
+                web_items, w, h
+            )
+            if popup_btn:
+                cx, cy = _box_center(popup_btn["box"])
+                log_fn(f"關閉簽到頁彈窗: {popup_btn.get('text')}")
+                dev.tap(cx, cy)
+                time.sleep(1.0)
+                continue
             joined = _ocr_text_joined(web_items)
             if any(
                 k in joined

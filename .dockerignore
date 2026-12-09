@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+*.py[cod]
+.git/
+docs/
+tests/
+*.png
+debug/
+*.log
+*.tmp
+config.yaml
+.last_run.json
+.stats.json
+data/
+.DS_Store
