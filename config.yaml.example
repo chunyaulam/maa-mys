@@ -35,3 +35,4 @@ web:
   port: 18331
   auth_token: ""
   language: zh-TW
+  stream_mode: auto

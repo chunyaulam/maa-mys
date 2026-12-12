@@ -34,10 +34,14 @@ LOGIN_KEYWORDS = (
 )
 
 POPUP_CLOSE_KEYWORDS = (
-    "跳过",
-    "我知道了",
+    "下次再说",
+    "稍后再说",
+    "暂不升级",
     "暂不更新",
     "以后再说",
+    "忽略此版本",
+    "跳过",
+    "我知道了",
     "不再提示",
     "取消",
     "关闭",
@@ -155,6 +159,9 @@ def ensure_home_screen(
                 log_fn(f"關閉彈窗按鈕: {popup_btn.get('text')}")
                 dev.tap(cx, cy)
                 time.sleep(1.0)
+            # Re-check once after a brief pause in case async update/announcement popups appear
+            time.sleep(1.2)
+            _dismiss_popup_if_any(dev, log_fn)
             return True
 
         joined = _ocr_text_joined(items)
@@ -190,26 +197,40 @@ def select_game_tab(
     """Find and tap the target game tab on the top navigation bar."""
     aliases = GAME_ALIASES.get(game_name, (game_name,))
     w, h = dev.get_resolution()
-    top_roi = _scale_roi(dev, 0.0, 0.03, 0.85, 0.065)
+    top_y_min = int(0.03 * h)
+    top_y_max = int(0.095 * h)
     bar_y = int(0.064 * h)
 
     def _find_tab() -> dict[str, Any] | None:
-        img = dev.capture_screen()
-        if img is None:
-            return None
-        items = dev.ocr(img, roi=top_roi)
-        return _find_text_item(
-            items,
-            aliases,
-            min_x=int(0.015 * w),
-            max_x=int(0.84 * w),
-            exact=True,
-        )
+        for _ in range(2):
+            img = dev.capture_screen()
+            if img is None:
+                return None
+            all_items = dev.ocr(img)
+            popup_btn = _find_text_item(all_items, POPUP_CLOSE_KEYWORDS) or _find_close_icon(
+                all_items, w, h
+            )
+            if popup_btn:
+                cx, cy = _box_center(popup_btn["box"])
+                log_fn(f"關閉前景彈窗按鈕: {popup_btn.get('text')} ({cx}, {cy})")
+                dev.tap(cx, cy)
+                time.sleep(1.2)
+                continue
+            top_items = [
+                it
+                for it in all_items
+                if len(it.get("box") or []) >= 4 and top_y_min <= it["box"][1] <= top_y_max
+            ]
+            return _find_text_item(
+                top_items,
+                aliases,
+                min_x=int(0.015 * w),
+                max_x=int(0.84 * w),
+                exact=True,
+            )
+        return None
 
     tab = _find_tab()
-    if tab is None:
-        _dismiss_popup_if_any(dev, log_fn)
-        tab = _find_tab()
     if tab is None:
         # Reset top bar to left-most position, then swipe left in small steps
         for _ in range(2):
@@ -273,19 +294,33 @@ def open_checkin_page(dev: DeviceSession, log_fn: Callable[[str], None]) -> bool
     w, h = dev.get_resolution()
     tools_roi = _scale_roi(dev, 0.0, 0.10, 1.0, 0.14)
     entry = None
-    for poll_idx in range(5):
+    for poll_idx in range(6):
         img = dev.capture_screen()
         if img is not None:
+            # Always dismiss any foreground popup (e.g. update invite '下次再说') before tapping
+            full_items = dev.ocr(img)
+            popup_btn = _find_text_item(full_items, POPUP_CLOSE_KEYWORDS) or _find_close_icon(
+                full_items, w, h
+            )
+            if popup_btn:
+                cx, cy = _box_center(popup_btn["box"])
+                log_fn(f"關閉前景彈窗按鈕: {popup_btn.get('text')} ({cx}, {cy})")
+                dev.tap(cx, cy)
+                time.sleep(1.2)
+                continue
+
             items = dev.ocr(img, roi=tools_roi)
             entry = _find_text_item(items, ("签到福利", "签到"))
             if entry is not None:
                 break
-            # If an announcement/banner modal is covering the tab, try closing it
-            if poll_idx >= 1:
-                if not _dismiss_popup_if_any(dev, log_fn) and poll_idx == 2:
-                    log_fn("「签到福利」被遮擋，嘗試按返回鍵關閉公告彈窗")
-                    dev.press_back()
-                    time.sleep(1.2)
+
+            joined_full = _ocr_text_joined(full_items)
+            if "加载中" in joined_full or "精彩即将呈现" in joined_full:
+                log_fn("分區頁面載入中，等待「签到福利」顯示...")
+            elif poll_idx >= 2 and not _is_home_screen(full_items):
+                log_fn("「签到福利」被遮擋，嘗試按返回鍵關閉公告彈窗")
+                dev.press_back()
+                time.sleep(1.2)
         time.sleep(2.0)
 
     if entry is None:
@@ -305,6 +340,7 @@ def open_checkin_page(dev: DeviceSession, log_fn: Callable[[str], None]) -> bool
 
         # Poll up to 30 seconds wall-clock until WebView finishes rendering
         deadline = time.monotonic() + 30.0
+        still_home_polls = 0
         while time.monotonic() < deadline:
             time.sleep(2.5)
             web_img = dev.capture_screen()
@@ -323,6 +359,17 @@ def open_checkin_page(dev: DeviceSession, log_fn: Callable[[str], None]) -> bool
                 dev.tap(cx, cy)
                 time.sleep(1.0)
                 continue
+            # If we are still on the Home screen, a popup/dialog blocked the tap
+            if _is_home_screen(web_items):
+                if _dismiss_popup_if_any(dev, log_fn):
+                    break
+                still_home_polls += 1
+                if still_home_polls >= 2:
+                    log_fn("點擊「签到福利」後仍停留於首頁，嘗試關閉遮擋並重試")
+                    dev.press_back()
+                    time.sleep(1.0)
+                    break
+                continue
             joined = _ocr_text_joined(web_items)
             if any(
                 k in joined
@@ -331,11 +378,14 @@ def open_checkin_page(dev: DeviceSession, log_fn: Callable[[str], None]) -> bool
                 # Allow WebView JS API calls to finish hydrating role & signed-day counts
                 time.sleep(2.0)
                 return True
-
-        # Back out of stuck/white WebView before retry or returning to home
-        log_fn(f"「签到福利」30 秒內未載入完成，返回重試 ({attempt + 1}/3)")
-        dev.press_back()
-        time.sleep(1.5)
+        else:
+            # Back out of stuck/white WebView before retry or returning to home
+            log_fn(f"「签到福利」30 秒內未載入完成，返回重試 ({attempt + 1}/3)")
+            dev.press_back()
+            time.sleep(1.5)
+            continue
+        # Broke out early because a Home popup blocked the tap; retry without pressing back again
+        continue
 
     log_fn("「签到福利」頁面載入超時（已試 3 次），跳過並標記為 failed")
     return False
@@ -347,26 +397,52 @@ def perform_checkin_on_page(
     log_fn: Callable[[str], None],
 ) -> CheckinResult:
     """Inspect the loaded check-in WebView, detect captcha/unbound states, and tap today's reward."""
-    img = dev.capture_screen()
-    if img is None:
-        return CheckinResult(game_name, "failed", "無法擷取簽到頁面畫面")
+    start_ts = time.monotonic()
+    hydrate_deadline = start_ts + 30.0
+    zero_days_deadline = start_ts + 12.0
+    waited_log_printed = False
+    items: list[dict[str, Any]] = []
+    days: int | None = None
+    joined = ""
 
-    items = dev.ocr(img)
-    captcha_kw = contains_captcha(items)
-    if captcha_kw:
-        raise CaptchaRequiredError(f"偵測到人機驗證 ({captcha_kw})，已安全中止")
+    while True:
+        img = dev.capture_screen()
+        if img is None:
+            return CheckinResult(game_name, "failed", "無法擷取簽到頁面畫面")
 
-    joined = _ocr_text_joined(items)
-    for kw in LOGIN_KEYWORDS:
-        if kw in joined:
-            return CheckinResult(game_name, "not_logged_in", f"未登入 ({kw})")
-    for kw in UNBOUND_KEYWORDS:
-        if kw in joined:
-            return CheckinResult(game_name, "unbound", f"未綁定遊戲角色 ({kw})")
+        items = dev.ocr(img)
+        captcha_kw = contains_captcha(items)
+        if captcha_kw:
+            raise CaptchaRequiredError(f"偵測到人機驗證 ({captcha_kw})，已安全中止")
 
-    days = parse_signed_days(items)
-    if days is None:
-        return CheckinResult(game_name, "failed", "無法識別累計簽到天數")
+        joined = _ocr_text_joined(items)
+        login_kw = next((kw for kw in LOGIN_KEYWORDS if kw in joined), None)
+        unbound_kw = next((kw for kw in UNBOUND_KEYWORDS if kw in joined), None)
+        days = parse_signed_days(items)
+        now = time.monotonic()
+
+        # Wait up to 30s if page still shows unbound/not-logged-in/unrecognized days,
+        # and up to 12s if days==0 with no '已领取' (API status may still be hydrating).
+        needs_full_wait = (
+            login_kw is not None or unbound_kw is not None or days is None
+        ) and now < hydrate_deadline
+        needs_zero_wait = (
+            days == 0 and "已领取" not in joined and now < zero_days_deadline
+        )
+        if needs_full_wait or needs_zero_wait:
+            if not waited_log_printed:
+                log_fn(f"[{game_name}] 簽到狀態／帳號綁定仍在載入，等待頁面更新...")
+                waited_log_printed = True
+            time.sleep(3.0)
+            continue
+
+        if login_kw is not None:
+            return CheckinResult(game_name, "not_logged_in", f"未登入 ({login_kw})")
+        if unbound_kw is not None:
+            return CheckinResult(game_name, "unbound", f"未綁定遊戲角色 ({unbound_kw})")
+        if days is None:
+            return CheckinResult(game_name, "failed", "無法識別累計簽到天數")
+        break
 
     next_day_label = f"第{days + 1}天"
     day_item = _find_text_item(items, (next_day_label,))

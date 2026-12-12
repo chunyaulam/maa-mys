@@ -136,32 +136,44 @@ class DeviceSession:
             self._log(f"OCR 執行異常: {exc}")
         return []
 
-    def tap(self, x: int, y: int) -> bool:
+    def tap(self, x: int, y: int, cfg: dict[str, Any] | None = None) -> bool:
         """Tap at (x, y) on the device."""
         with self._ctrl_lock:
+            if self._controller is None and cfg is not None:
+                self.connect(cfg)
             if self._controller is None:
                 return False
             job = self._controller.post_click(int(x), int(y))
             job.wait()
             return job.succeeded
 
-    def swipe(self, x1: int, y1: int, x2: int, y2: int, duration: int = 400) -> bool:
+    def swipe(
+        self, x1: int, y1: int, x2: int, y2: int, duration: int = 400, cfg: dict[str, Any] | None = None
+    ) -> bool:
         """Swipe from (x1, y1) to (x2, y2)."""
         with self._ctrl_lock:
+            if self._controller is None and cfg is not None:
+                self.connect(cfg)
             if self._controller is None:
                 return False
             job = self._controller.post_swipe(int(x1), int(y1), int(x2), int(y2), int(duration))
             job.wait()
             return job.succeeded
 
-    def press_back(self) -> bool:
-        """Press Android BACK key (keycode 4)."""
+    def press_key(self, key: int, cfg: dict[str, Any] | None = None) -> bool:
+        """Press an Android keycode (e.g. 4=Back, 3=Home, 187=Recents)."""
         with self._ctrl_lock:
+            if self._controller is None and cfg is not None:
+                self.connect(cfg)
             if self._controller is None:
                 return False
-            job = self._controller.post_click_key(4)
+            job = self._controller.post_click_key(int(key))
             job.wait()
             return job.succeeded
+
+    def press_back(self) -> bool:
+        """Press Android BACK key (keycode 4)."""
+        return self.press_key(4)
 
     def start_app(self, package: str) -> bool:
         """Start an Android app by package name."""

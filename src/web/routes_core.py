@@ -18,6 +18,7 @@ def create_core_router(rt: WebRuntime, static_dir: Path) -> APIRouter:
 
     @router.get("/")
     def index() -> FileResponse:
+        rt.sync_stream_on_connect()
         return FileResponse(static_dir / "index.html")
 
     @router.get("/api/status")

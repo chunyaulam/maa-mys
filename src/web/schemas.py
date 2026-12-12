@@ -10,6 +10,31 @@ class RunRequest(BaseModel):
     games: list[str] | None = None
 
 
+class TapRequest(BaseModel):
+    x: int = Field(ge=0)
+    y: int = Field(ge=0)
+
+
+class SwipeRequest(BaseModel):
+    x1: int = Field(ge=0)
+    y1: int = Field(ge=0)
+    x2: int = Field(ge=0)
+    y2: int = Field(ge=0)
+    duration: int = Field(default=300, ge=50, le=5000)
+
+
+class StreamControlRequest(BaseModel):
+    paused: bool | None = None
+
+
+class StreamModeRequest(BaseModel):
+    mode: Literal["auto", "on", "off"]
+
+
+class KeyRequest(BaseModel):
+    key: int = Field(ge=0)
+
+
 class LanguageRequest(BaseModel):
     language: Literal["zh-TW", "zh-CN", "en"]
 
@@ -79,6 +104,7 @@ class WebConfig(BaseModel):
     port: int = Field(default=18331, ge=1, le=65535)
     auth_token: str = ""
     language: Literal["zh-TW", "zh-CN", "en"] = "zh-TW"
+    stream_mode: Literal["auto", "on", "off"] = "auto"
 
 
 class AppConfigUpdate(BaseModel):

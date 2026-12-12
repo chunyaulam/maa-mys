@@ -138,6 +138,69 @@ class TestWebAPI(unittest.TestCase):
                     "secret-tg-token",
                 )
 
+    def test_stream_toggle_and_remote_input(self) -> None:
+        cfg = self._make_cfg()
+        with (
+            patch("src.web.server.load_config", return_value=cfg),
+            patch("src.web.runtime.load_config", return_value=cfg),
+            patch("src.web.runtime.save_config"),
+            patch("src.web.routes_core.load_config", return_value=cfg),
+            patch("src.web.routes_media.load_config", return_value=cfg),
+        ):
+            app = create_app()
+            with TestClient(app) as client:
+                rt = app.state.runtime
+                # Default mode is auto: paused when idle, open when running
+                r_status = client.get("/api/status")
+                self.assertEqual(r_status.json()["stream_mode"], "auto")
+                self.assertTrue(r_status.json()["stream_paused"])
+
+                # Switch to 'on': open whenever website is connected (including refresh)
+                r_on = client.post("/api/stream/mode", json={"mode": "on"})
+                self.assertEqual(r_on.status_code, 200)
+                self.assertEqual(r_on.json()["stream_mode"], "on")
+                self.assertFalse(r_on.json()["stream_paused"])
+                self.assertEqual(client.get("/").status_code, 200)
+                self.assertFalse(rt.stream_paused)
+
+                # Switch to 'off': closed at all times (even while running)
+                r_off = client.post("/api/stream/mode", json={"mode": "off"})
+                self.assertEqual(r_off.status_code, 200)
+                self.assertTrue(r_off.json()["stream_paused"])
+                rt.state.running = True
+                rt.sync_stream_on_connect()
+                self.assertTrue(rt.stream_paused)
+                rt.state.running = False
+
+                # Switch back to 'auto': closed when idle, open when running
+                r_auto = client.post("/api/stream/mode", json={"mode": "auto"})
+                self.assertEqual(r_auto.status_code, 200)
+                self.assertTrue(r_auto.json()["stream_paused"])
+                rt.state.running = True
+                rt.sync_stream_on_connect()
+                self.assertFalse(rt.stream_paused)
+                rt.state.running = False
+                rt.sync_stream_on_connect()
+                self.assertTrue(rt.stream_paused)
+
+                # Remote tap/key blocked while running
+                rt.state.running = True
+                self.assertEqual(client.post("/api/tap", json={"x": 10, "y": 20}).status_code, 409)
+                rt.state.running = False
+
+                with (
+                    patch.object(rt.device, "tap", return_value=True) as mock_tap,
+                    patch.object(rt.device, "press_key", return_value=True) as mock_key,
+                ):
+                    r_tap = client.post("/api/tap", json={"x": 120, "y": 340})
+                    self.assertEqual(r_tap.status_code, 200)
+                    self.assertTrue(r_tap.json()["ok"])
+                    mock_tap.assert_called_once()
+
+                    r_key = client.post("/api/key", json={"key": 4})
+                    self.assertEqual(r_key.status_code, 200)
+                    mock_key.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()

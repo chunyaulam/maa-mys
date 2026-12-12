@@ -6,8 +6,8 @@
   <title>maa-mys Dashboard</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%234f8cff'/%3E%3Cpath d='M9 16.5l4.5 4.5L23 11.5' fill='none' stroke='%23fff' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="/static/vendor/pico.min.css" />
-  <link rel="stylesheet" href="/static/css/app.css" />
-  <script type="module" src="/static/js/app.js"></script>
+  <link rel="stylesheet" href="/static/css/app.css?v=4" />
+  <script type="module" src="/static/js/app.js?v=4"></script>
   <script defer src="/static/vendor/alpine.min.js"></script>
 </head>
 <body x-data="dashboardApp()" x-cloak>
@@ -69,6 +69,16 @@
           <div class="stat-bar-num" x-text="nextRunText"></div>
         </div>
 
+        <template x-if="nextRetry">
+          <div class="stat-bar-card" style="border-color: rgba(241, 196, 15, 0.5);">
+            <div class="stat-bar-top">
+              <span class="stat-bar-title" style="color: var(--yellow);" x-text="`${tr.lblNextRetry} (${retryCount}/3)`"></span>
+              <span class="stat-ago" x-text="pendingRetryGames.join(', ')"></span>
+            </div>
+            <div class="stat-bar-num" x-text="new Date(nextRetry).toLocaleTimeString()"></div>
+          </div>
+        </template>
+
         <div class="stat-bar-card">
           <div class="stat-bar-top">
             <span class="stat-bar-title" x-text="tr.lblLastUpdate"></span>
@@ -118,15 +128,36 @@
       </div>
     </article>
 
-    <!-- 3. Latest Screenshot -->
+    <!-- 3. Live Screen -->
     <article class="panel">
       <header>
         <span x-text="tr.hdrScreen"></span>
-        <button class="secondary outline header-btn" @click="refreshScreen()" x-text="tr.refresh"></button>
+        <div class="actions">
+          <span class="pill" x-text="`${streamFps.toFixed(1)} FPS`"></span>
+          <span class="pill" :class="{ running: !streamPaused }" x-text="streamPaused ? tr.paused : tr.streaming"></span>
+          <select class="stream-select" aria-label="Stream mode" :value="streamMode" @change="setStreamMode($event.target.value)">
+            <option value="auto" x-text="tr.modeAuto"></option>
+            <option value="on" x-text="tr.modeOn"></option>
+            <option value="off" x-text="tr.modeOff"></option>
+          </select>
+        </div>
       </header>
-      <div class="video-wrap">
-        <img x-show="!screenMissing && screenUrl" :src="screenUrl" @error="screenMissing = true" alt="Latest screenshot" draggable="false" />
-        <div class="paused-overlay" x-show="screenMissing || !screenUrl" x-text="tr.noScreen"></div>
+      <div class="video-row">
+        <div class="video-wrap" :class="{ paused: streamPaused }">
+          <img x-ref="videoStream" :src="videoSrc || blankImg" alt="redroid screen" draggable="false" />
+          <div class="paused-overlay" x-text="streamMode === 'off' ? tr.pausedOverlayOff : tr.pausedOverlayAuto"></div>
+        </div>
+        <div class="nav-keys">
+          <button class="nav-btn secondary outline" :disabled="running || streamPaused" @click="sendKey(4)" :title="tr.btnBack">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+          </button>
+          <button class="nav-btn secondary outline" :disabled="running || streamPaused" @click="sendKey(3)" :title="tr.btnHome">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/></svg>
+          </button>
+          <button class="nav-btn secondary outline" :disabled="running || streamPaused" @click="sendKey(187)" :title="tr.btnMenu">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>
+          </button>
+        </div>
       </div>
       <p class="hint" :class="{ warn: captchaRequired }" x-text="captchaRequired ? tr.captchaHint : tr.screenHint"></p>
     </article>

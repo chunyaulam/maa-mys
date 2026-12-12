@@ -1,4 +1,4 @@
-import { cronToTime, setAuthToken, timeToCron } from "./api.js";
+import { cronToTime, setAuthToken, timeToCron } from "./api.js?v=4";
 
 export function defaultSettingsForm() {
   return {
@@ -50,6 +50,7 @@ export function applyFormToConfig(cfg, form, lang) {
   cfg.web = cfg.web || {};
   cfg.web.language = lang;
   cfg.web.auth_token = form.authToken.trim();
+  cfg.web.stream_mode = cfg.web.stream_mode || "auto";
 
   cfg.notify = {
     telegram: {

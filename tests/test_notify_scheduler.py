@@ -2,7 +2,8 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from src.notify import format_run_message, send_notifications, validate_http_url
-from src.scheduler import TaskScheduler
+from src.runner.checkin import CheckinResult
+from src.scheduler import MAX_RETRY_ATTEMPTS, TaskScheduler
 
 
 class TestNotify(unittest.TestCase):
@@ -67,6 +68,38 @@ class TestScheduler(unittest.TestCase):
             self.assertIsNotNone(nxt)
             assert nxt is not None
             self.assertIn("T00:05:00+08:00", nxt)
+        finally:
+            sched.shutdown()
+
+    def test_retry_scheduler_only_retries_failed_games_up_to_3_times(self) -> None:
+        logs: list[str] = []
+        sched = TaskScheduler(log_fn=logs.append, on_trigger=lambda: None)
+        sched.start()
+        try:
+            cfg = {"schedule": {"timezone": "Asia/Hong_Kong"}}
+            results = [
+                CheckinResult("崩坏3", "signed", "ok"),
+                CheckinResult("原神", "failed", "timeout"),
+            ]
+            for expected_attempt in range(1, MAX_RETRY_ATTEMPTS + 1):
+                queued = sched.schedule_retry_if_needed(results, cfg)
+                self.assertEqual(queued, ["原神"])
+                self.assertEqual(sched.retry_count, expected_attempt)
+                self.assertEqual(sched.pending_retry_games, ["原神"])
+                self.assertIsNotNone(sched.next_retry_time())
+
+            # 4th attempt should be rejected
+            self.assertEqual(sched.schedule_retry_if_needed(results, cfg), [])
+            self.assertEqual(sched.retry_count, MAX_RETRY_ATTEMPTS)
+
+            # Cancel resets state
+            sched.cancel_retry()
+            self.assertEqual(sched.retry_count, 0)
+            self.assertIsNone(sched.next_retry_time())
+
+            # Captcha never auto-retries
+            captcha_res = [CheckinResult("原神", "captcha", "slider")]
+            self.assertEqual(sched.schedule_retry_if_needed(captcha_res, cfg), [])
         finally:
             sched.shutdown()
 

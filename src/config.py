@@ -51,6 +51,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "port": 18331,
         "auth_token": "",
         "language": "zh-TW",
+        "stream_mode": "auto",
     },
 }
 

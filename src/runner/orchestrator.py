@@ -41,6 +41,7 @@ def run_checkin(
     log_fn: Callable[[str], None] | None = None,
     stop_check: Callable[[], bool] | None = None,
     send_notify: bool = False,
+    clear_statuses: bool = True,
 ) -> list[CheckinResult]:
     """Run daily check-in for all enabled games and safely stop the app."""
     cfg = cfg or load_config()
@@ -51,7 +52,8 @@ def run_checkin(
     state.running = True
     state.last_error = None
     state.captcha_required = False
-    state.statuses = {}
+    if clear_statuses:
+        state.statuses = {}
     state.stats = load_stats()
 
     games_cfg = cfg.get("checkin", {}).get("games", [])

@@ -3,13 +3,16 @@ import {
   authQuery,
   formatRelTime,
   parseTimestampSec,
-} from "./api.js";
-import { I18N } from "./i18n.js";
+} from "./api.js?v=4";
+import { I18N } from "./i18n.js?v=4";
 import {
   createSettingsMethods,
   defaultSettingsForm,
   formFromConfig,
-} from "./settings.js";
+} from "./settings.js?v=4";
+import { bindVideoRemoteControl } from "./video.js?v=4";
+
+const BLANK_IMG = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
 
 function dashboardApp() {
   return {
@@ -20,13 +23,20 @@ function dashboardApp() {
     captchaRequired: false,
     lastError: null,
     nextRun: null,
+    nextRetry: null,
+    retryCount: 0,
+    pendingRetryGames: [],
     statuses: {},
     lastCompleted: {},
     gameStats: {},
     selectedGames: {},
     logs: [],
-    screenUrl: "",
-    screenMissing: false,
+    streamMode: "auto",
+    streamPaused: true,
+    streamFps: 0.0,
+    videoSrc: "",
+    blankImg: BLANK_IMG,
+    resolution: { width: 720, height: 1280 },
     form: defaultSettingsForm(),
     notifyTestStatus: "",
 
@@ -104,24 +114,55 @@ function dashboardApp() {
     },
 
     applyStatus(data) {
-      const wasRunning = this.running;
       this.running = Boolean(data.running);
       this.currentGame = data.current_game || null;
       this.captchaRequired = Boolean(data.captcha_required);
       this.lastError = data.last_error || null;
       this.nextRun = data.next_run || null;
+      this.nextRetry = data.next_retry || null;
+      this.retryCount = Number(data.retry_count || 0);
+      this.pendingRetryGames = data.pending_retry_games || [];
       this.statuses = data.statuses || {};
       if (data.last_completed) this.lastCompleted = data.last_completed;
       if (data.stats) this.gameStats = data.stats;
-      if (wasRunning && !this.running) {
-        this.refreshScreen();
+      if (data.resolution?.width) this.resolution = data.resolution;
+      if (data.stream_mode) {
+        this.streamMode = data.stream_mode;
+        if (this.appConfig?.web) this.appConfig.web.stream_mode = data.stream_mode;
+      }
+      if (typeof data.stream_paused === "boolean") {
+        this.streamPaused = data.stream_paused;
+        if (this.streamPaused) {
+          this.videoSrc = "";
+          this.streamFps = 0.0;
+        } else if (!this.videoSrc) {
+          this.videoSrc = `/api/video?t=${Date.now()}${authQuery("&")}`;
+        }
+      }
+      if (typeof data.stream_fps === "number") {
+        this.streamFps = data.stream_fps || 0;
       }
       document.title = this.tr.title;
     },
 
-    refreshScreen() {
-      this.screenMissing = false;
-      this.screenUrl = `/api/screen/latest?t=${Date.now()}${authQuery("&")}`;
+    async setStreamMode(mode) {
+      const res = await this.postJson("/api/stream/mode", { mode });
+      if (res.ok) {
+        const data = await res.json();
+        this.streamMode = data.stream_mode;
+        if (this.appConfig?.web) this.appConfig.web.stream_mode = data.stream_mode;
+        this.streamPaused = Boolean(data.stream_paused);
+        if (this.streamPaused) {
+          this.videoSrc = "";
+          this.streamFps = 0.0;
+        } else if (!this.videoSrc) {
+          this.videoSrc = `/api/video?t=${Date.now()}${authQuery("&")}`;
+        }
+      }
+    },
+
+    async sendKey(key) {
+      await this.postJson("/api/key", { key });
     },
 
     async changeLanguage(lang) {
@@ -151,6 +192,15 @@ function dashboardApp() {
     ...createSettingsMethods(),
 
     async init() {
+      if (this.$refs.videoStream) {
+        bindVideoRemoteControl(
+          this.$refs.videoStream,
+          () => !this.running && !this.streamPaused,
+          () => this.resolution,
+          (url, body) => this.postJson(url, body)
+        );
+      }
+
       const res = await apiFetch("/api/status", {}, (msg) => this.appendLog(msg));
       if (!res.ok) return;
       const data = await res.json();
@@ -165,11 +215,18 @@ function dashboardApp() {
       this.form = formFromConfig(this.appConfig);
       (data.logs || []).forEach((line) => this.appendLog(line));
       this.applyStatus(data);
-      this.refreshScreen();
 
       const sse = new EventSource(`/api/stream${authQuery("?")}`);
       sse.addEventListener("status", (e) => this.applyStatus(JSON.parse(e.data)));
+      sse.addEventListener("fps", (e) => {
+        this.streamFps = JSON.parse(e.data).stream_fps || 0;
+      });
       sse.addEventListener("log", (e) => this.appendLog(JSON.parse(e.data).line));
+
+      window.addEventListener("beforeunload", () => {
+        this.videoSrc = "";
+        sse.close();
+      });
     },
   };
 }

@@ -8,6 +8,7 @@ from fastapi.staticfiles import StaticFiles
 
 from src.config import PROJECT_ROOT, load_config
 from src.web.routes_core import create_core_router
+from src.web.routes_media import create_media_router
 from src.web.runtime import WebRuntime
 
 STATIC_DIR = PROJECT_ROOT / "static"
@@ -37,6 +38,7 @@ def create_app() -> FastAPI:
         try:
             yield
         finally:
+            runtime.streamer.stop()
             runtime.scheduler.shutdown()
 
     fastapi_app = FastAPI(title="maa-mys Dashboard", lifespan=lifespan)
@@ -49,12 +51,17 @@ def create_app() -> FastAPI:
             supplied = _extract_request_token(request)
             if not supplied or not secrets.compare_digest(supplied, expected):
                 return JSONResponse(status_code=401, content={"detail": "Unauthorized"})
-        return await call_next(request)
+        response = await call_next(request)
+        path = request.url.path
+        if path == "/" or path.startswith(("/static/js/", "/static/css/")):
+            response.headers["Cache-Control"] = "no-cache"
+        return response
 
     if STATIC_DIR.exists():
         fastapi_app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
     fastapi_app.include_router(create_core_router(runtime, STATIC_DIR))
+    fastapi_app.include_router(create_media_router(runtime))
     return fastapi_app
 
 
